@@ -1,4 +1,4 @@
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import pytest
 
@@ -111,3 +111,21 @@ def test_default_matcher_does_not_match_on_method(cassette, httpbin, httpbin_sec
     with pytest.raises(vcr.errors.CannotOverwriteExistingCassetteException), vcr.use_cassette(cassette):
         # is a POST request
         urlopen(default_uri, data=b"")
+
+
+def test_json_body_matcher_rejects_number_instead_of_boolean(tmp_path, httpbin):
+    def post(body):
+        req = Request(httpbin.url + "/post", data=body, headers={"Content-Type": "application/json"})
+        with urlopen(req) as response:
+            return response.read()
+
+    cassette_path = str(tmp_path / "json_boolean.yaml")
+    with vcr.use_cassette(cassette_path, match_on=("method", "uri", "body"), record_mode="all"):
+        recorded = post(b'{"enabled": true, "count": 1}')
+
+    with vcr.use_cassette(cassette_path, match_on=("method", "uri", "body"), record_mode="none") as cass:
+        with pytest.raises(vcr.errors.CannotOverwriteExistingCassetteException):
+            post(b'{"enabled": 1, "count": 1}')
+        assert cass.play_count == 0
+        assert post(b'{"count": 1.0, "enabled": true}') == recorded
+        assert cass.play_count == 1

@@ -526,3 +526,39 @@ def test_cassette_selects_response_with_matching_blank_form_values(tmp_path):
     with recorder.use_cassette(path, record_mode="none") as cassette:
         assert cassette.play_response(missing_name)["body"]["string"] == b"missing name"
         assert cassette.play_response(empty_name)["body"]["string"] == b"empty name"
+
+
+@pytest.mark.parametrize(
+    "left, right",
+    [
+        (b"true", b"1"),
+        (b"0.0", b"false"),
+        (b'{"enabled": true}', b'{"enabled": 1.0}'),
+        (b'[{"enabled": false}, 1]', b'[{"enabled": 0}, 1]'),
+        (b'{"items": [true, false]}', b'{"items": [1, 0]}'),
+    ],
+)
+def test_json_body_matcher_distinguishes_booleans_from_numbers(left, right):
+    headers = {"Content-Type": "application/json"}
+    r1 = request.Request("POST", "http://host.com/", left, headers)
+    r2 = request.Request("POST", "http://host.com/", right, headers)
+    with pytest.raises(AssertionError):
+        matchers.body(r1, r2)
+    with pytest.raises(AssertionError):
+        matchers.body(r2, r1)
+
+
+@pytest.mark.parametrize(
+    "left, right",
+    [
+        (b"true", b" true "),
+        (b"1", b"1.0"),
+        (b'{"enabled": true, "count": 1}', b'{"count": 1.0, "enabled": true}'),
+        (b'[{"enabled": false}, 1]', b'[{"enabled": false}, 1.0]'),
+    ],
+)
+def test_json_body_matcher_preserves_equivalent_values(left, right):
+    headers = {"Content-Type": "application/json"}
+    r1 = request.Request("POST", "http://host.com/", left, headers)
+    r2 = request.Request("POST", "http://host.com/", right, headers)
+    assert matchers.body(r1, r2) is None

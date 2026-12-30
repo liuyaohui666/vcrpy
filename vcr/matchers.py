@@ -146,7 +146,7 @@ def body(r1, r2):
         # as application/json) is compared as raw bytes instead.
         t1, t2 = b1, b2
 
-    if t1 != t2:
+    if t1 != t2 or (_transform_json in transformers and not _json_booleans_match(t1, t2)):
         raise AssertionError(_body_diff(t1, t2))
 
 
@@ -219,6 +219,22 @@ def _dechunk(body):
         chunks.append(chunk_data)
 
         pos = chunk_data_after_last + len(CHUNK_GAP)
+
+
+def _json_booleans_match(left, right):
+    """Check boolean types in JSON values already equal under Python's ==."""
+    # Python treats bool as a subclass of int (True == 1), unlike JSON.
+    if isinstance(left, bool) != isinstance(right, bool):
+        return False
+    if isinstance(left, dict):
+        for key in left:
+            if not _json_booleans_match(left[key], right[key]):
+                return False
+    elif isinstance(left, list):
+        for a, b in zip(left, right, strict=True):
+            if not _json_booleans_match(a, b):
+                return False
+    return True
 
 
 def _transform_json(body):
