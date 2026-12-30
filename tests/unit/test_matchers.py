@@ -1,4 +1,5 @@
 import itertools
+import sys
 from unittest import mock
 
 import pytest
@@ -562,3 +563,26 @@ def test_json_body_matcher_preserves_equivalent_values(left, right):
     r1 = request.Request("POST", "http://host.com/", left, headers)
     r2 = request.Request("POST", "http://host.com/", right, headers)
     assert matchers.body(r1, r2) is None
+
+
+@pytest.mark.parametrize("leaf, expected", [(True, True), (1, False)])
+def test_json_boolean_check_does_not_consume_python_recursion_depth(leaf, expected):
+    left, right = True, leaf
+    for i in range(sys.getrecursionlimit() + 10):
+        if i % 2:
+            left, right = [left], [right]
+        else:
+            left, right = {"nested": left}, {"nested": right}
+    assert matchers._json_booleans_match(left, right) is expected
+
+
+def test_json_boolean_mismatch_when_parsed_body_cannot_be_formatted(monkeypatch):
+    def cannot_format(*args, **kwargs):
+        raise RecursionError("JSON nesting exceeds formatting limit")
+
+    monkeypatch.setattr(matchers.json, "dumps", cannot_format)
+    headers = {"Content-Type": "application/json"}
+    r1 = request.Request("POST", "http://host.com/", b"[true]", headers)
+    r2 = request.Request("POST", "http://host.com/", b"[1]", headers)
+    with pytest.raises(AssertionError, match=r"\[true\]"):
+        matchers.body(r1, r2)

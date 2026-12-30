@@ -146,8 +146,15 @@ def body(r1, r2):
         # as application/json) is compared as raw bytes instead.
         t1, t2 = b1, b2
 
-    if t1 != t2 or (_transform_json in transformers and not _json_booleans_match(t1, t2)):
+    if t1 != t2:
         raise AssertionError(_body_diff(t1, t2))
+    if _transform_json in transformers and not _json_booleans_match(t1, t2):
+        try:
+            diff = _body_diff(t1, t2)
+        except RecursionError:
+            # JSON decoding/equality can accept nesting too deep to pretty-print.
+            diff = _body_diff(b1, b2)
+        raise AssertionError(diff)
 
 
 def headers(r1, r2):
@@ -224,16 +231,21 @@ def _dechunk(body):
 def _json_booleans_match(left, right):
     """Check boolean types in JSON values already equal under Python's ==."""
     # Python treats bool as a subclass of int (True == 1), unlike JSON.
-    if isinstance(left, bool) != isinstance(right, bool):
-        return False
-    if isinstance(left, dict):
-        for key in left:
-            if not _json_booleans_match(left[key], right[key]):
-                return False
-    elif isinstance(left, list):
-        for a, b in zip(left, right, strict=True):
-            if not _json_booleans_match(a, b):
-                return False
+    # Use an iterator stack so checking deep JSON does not add Python recursion
+    # or retain all the children of very wide objects at once.
+    stack = [iter(((left, right),))]
+    while stack:
+        pair = next(stack[-1], None)
+        if pair is None:
+            stack.pop()
+            continue
+        left, right = pair
+        if isinstance(left, bool) != isinstance(right, bool):
+            return False
+        if isinstance(left, dict):
+            stack.append(zip(left.values(), map(right.__getitem__, left), strict=True))
+        elif isinstance(left, list):
+            stack.append(zip(left, right, strict=True))
     return True
 
 
