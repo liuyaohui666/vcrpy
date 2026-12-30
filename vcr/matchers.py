@@ -148,7 +148,14 @@ def body(r1, r2):
 
     if t1 != t2:
         raise AssertionError(_body_diff(t1, t2))
-    if _transform_json in transformers and not _json_booleans_match(t1, t2):
+    # Parsed equality has already been checked, including the existing NaN
+    # behavior. Identical byte strings passed to the same transformers cannot
+    # differ in JSON boolean types, so avoid a second traversal in that case.
+    if (
+        _transform_json in transformers
+        and not (type(b1) is type(b2) is bytes and b1 == b2)
+        and not _json_booleans_match(t1, t2)
+    ):
         try:
             diff = _body_diff(t1, t2)
         except RecursionError:

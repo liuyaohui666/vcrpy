@@ -586,3 +586,37 @@ def test_json_boolean_mismatch_when_parsed_body_cannot_be_formatted(monkeypatch)
     r2 = request.Request("POST", "http://host.com/", b"[1]", headers)
     with pytest.raises(AssertionError, match=r"\[true\]"):
         matchers.body(r1, r2)
+
+
+def test_identical_json_bytes_do_not_require_a_second_type_traversal(monkeypatch):
+    def unexpected_traversal(*args):
+        pytest.fail("identical bytes need no extra type traversal")
+
+    monkeypatch.setattr(matchers, "_json_booleans_match", unexpected_traversal)
+    headers = {"Content-Type": "application/json"}
+    first = request.Request("POST", "http://host.com/", b'{"enabled":true}', headers)
+    second = request.Request("POST", "http://host.com/", b'{"enabled":true}', headers)
+    assert matchers.body(first, second) is None
+
+    # Keep the pre-existing parsed value comparison, even for identical bytes.
+    nan1 = request.Request("POST", "http://host.com/", b"NaN", headers)
+    nan2 = request.Request("POST", "http://host.com/", b"NaN", headers)
+    with pytest.raises(AssertionError):
+        matchers.body(nan1, nan2)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "utf-32"])
+def test_nonidentical_encoded_json_still_checks_boolean_types(encoding):
+    headers = {"Content-Type": "application/json"}
+    first = request.Request("POST", "http://host.com/", '{"flag":true}'.encode(encoding), headers)
+    second = request.Request("POST", "http://host.com/", '{"flag":1}'.encode(encoding), headers)
+    with pytest.raises(AssertionError):
+        matchers.body(first, second)
+
+
+def test_chunked_json_boolean_token_split_across_chunks():
+    headers = {"Content-Type": "application/json", "Transfer-Encoding": "chunked"}
+    first = request.Request("POST", "http://host.com/", b"2\r\ntr\r\n2\r\nue\r\n0\r\n\r\n", headers)
+    second = request.Request("POST", "http://host.com/", b"1\r\n1\r\n0\r\n\r\n", headers)
+    with pytest.raises(AssertionError):
+        matchers.body(first, second)
